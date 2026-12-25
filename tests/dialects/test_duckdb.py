@@ -1795,6 +1795,19 @@ class TestDuckDB(Validator):
         self.validate_identity("REGEXP_REPLACE(this, pattern, replacement, 'g')")
         self.validate_identity("REGEXP_REPLACE(this, pattern, replacement, 'gi')")
         self.validate_identity("REGEXP_REPLACE(this, pattern, replacement, 'ims')")
+        # Spark/Hive use Java-style $n capture-group references in the replacement,
+        # DuckDB/Postgres use \n; literal replacements are converted both ways
+        self.validate_all(
+            r"SELECT REGEXP_REPLACE('Hello World', '(o)', '<\1>', 'g')",
+            read={
+                "spark": "SELECT REGEXP_REPLACE('Hello World', '(o)', '<$1>')",
+                "hive": "SELECT REGEXP_REPLACE('Hello World', '(o)', '<$1>')",
+            },
+            write={
+                "postgres": r"SELECT REGEXP_REPLACE('Hello World', '(o)', '<\1>', 'g')",
+                "spark": "SELECT REGEXP_REPLACE('Hello World', '(o)', '<$1>')",
+            },
+        )
         self.validate_identity("SELECT SPLIT_PART('11.22.33', '.', 1)")
         self.validate_identity(
             "SELECT NTH_VALUE(is_deleted, 2) OVER (PARTITION BY id) AS nth_is_deleted FROM my_table"
