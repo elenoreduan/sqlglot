@@ -489,6 +489,7 @@ class RegexpReplace(Expression, Func):
         "occurrence": False,
         "modifiers": False,
         "single_replace": False,
+        "dollar_group_refs": False,
     }
 
 
