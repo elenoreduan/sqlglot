@@ -33,6 +33,7 @@ from sqlglot.dialects.dialect import (
     no_timestamp_sql,
     session_at_time_zone_sql,
     rename_func,
+    regexp_replace_replacement,
     remove_from_array_using_filter,
     strposition_sql,
     timestrtotime_sql,
@@ -3548,7 +3549,7 @@ class DuckDBGenerator(generator.Generator):
     def regexpreplace_sql(self, expression: exp.RegexpReplace) -> str:
         subject = expression.this
         pattern = expression.expression
-        replacement = expression.args.get("replacement") or exp.Literal.string("")
+        replacement = regexp_replace_replacement(self, expression)
         position = expression.args.get("position")
         occurrence = expression.args.get("occurrence")
         modifiers = expression.args.get("modifiers")
