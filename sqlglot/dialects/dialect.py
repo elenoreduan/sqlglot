@@ -874,6 +874,9 @@ class Dialect(metaclass=_Dialect):
     REGEXP_EXTRACT_DEFAULT_GROUP = 0
     """The default value for the capturing group."""
 
+    REGEXP_REPLACE_DOLLAR_GROUP_REFS = False
+    """Whether REGEXP_REPLACE replacement group references use Java-style $n syntax."""
+
     REGEXP_EXTRACT_POSITION_OVERFLOW_RETURNS_NULL = True
     """Whether REGEXP_EXTRACT returns NULL when the position arg exceeds the string length."""
 
@@ -2300,8 +2303,82 @@ def regexp_replace_sql(self: Generator, expression: exp.RegexpReplace) -> str:
         "REGEXP_REPLACE",
         expression.this,
         expression.expression,
-        expression.args.get("replacement") or exp.Literal.string(""),
+        regexp_replace_replacement(self, expression),
     )
+
+
+def regexp_replace_replacement(self: Generator, expression: exp.RegexpReplace) -> exp.Expr:
+    """
+    Return the replacement argument, converting capture-group references between
+    the Java-style ``$n`` syntax (Spark/Hive) and the ``\n`` syntax
+    (DuckDB/Postgres/BigQuery) when the source and target dialects differ.
+
+    The source syntax is recorded at parse time: ``dollar_group_refs`` for
+    Spark/Hive, ``single_replace`` for DuckDB/Postgres. Replacements parsed
+    without either flag are returned unchanged.
+    """
+    replacement = expression.args.get("replacement") or exp.Literal.string("")
+    dollar_group_refs = self.dialect.REGEXP_REPLACE_DOLLAR_GROUP_REFS
+
+    to_dollar = dollar_group_refs and expression.args.get("single_replace")
+    to_backslash = not dollar_group_refs and expression.args.get("dollar_group_refs")
+    if not (to_dollar or to_backslash):
+        return replacement
+
+    if not replacement.is_string:
+        self.unsupported(
+            "REGEXP_REPLACE capture-group references in a non-literal replacement "
+            "cannot be converted between $n and \\n syntax"
+        )
+        return replacement
+
+    value = replacement.name
+    converted = []
+    i = 0
+    while i < len(value):
+        char = value[i]
+        nxt = value[i + 1] if i + 1 < len(value) else ""
+        if to_backslash:
+            if char == "\\" and nxt == "$":
+                # Java \$ is a literal dollar sign
+                converted.append("$")
+                i += 2
+            elif char == "$" and nxt.isdigit():
+                converted.append("\\" + nxt)
+                i += 2
+            elif char == "$" and nxt == "{":
+                self.unsupported(
+                    "REGEXP_REPLACE named capture-group references (${name}) "
+                    "are not supported by the target dialect"
+                )
+                converted.append(char)
+                i += 1
+            elif char == "\\" and nxt:
+                converted.append(char + nxt)
+                i += 2
+            else:
+                converted.append(char)
+                i += 1
+        else:
+            if char == "\\" and nxt.isdigit():
+                converted.append("$" + nxt)
+                i += 2
+            elif char == "\\" and nxt == "&":
+                # Postgres \& is the whole match, Java $0
+                converted.append("$0")
+                i += 2
+            elif char == "\\" and nxt:
+                converted.append(char + nxt)
+                i += 2
+            elif char == "$":
+                # A bare $ is literal in Postgres/DuckDB but must be escaped in Java
+                converted.append("\\$")
+                i += 1
+            else:
+                converted.append(char)
+                i += 1
+
+    return exp.Literal.string("".join(converted))
 
 
 def pivot_column_names(aggregations: Iterable[exp.Expr], dialect: DialectType) -> list[str]:
