@@ -31,6 +31,13 @@ def _build_to_date(args: list, dialect: Dialect) -> exp.TsOrDsToDate:
     return expr
 
 
+def _build_regexp_replace(args: list) -> exp.RegexpReplace:
+    # Spark/Hive use Java replacement syntax, where $n is a capture-group reference
+    regexp_replace = exp.RegexpReplace.from_arg_list(args)
+    regexp_replace.set("dollar_group_refs", True)
+    return regexp_replace
+
+
 def _build_named_struct(args: list) -> exp.Struct:
     """Map named_struct('k', v, ...) to exp.Struct so _annotate_struct sees it."""
     expressions: list[exp.Expression] = []
@@ -118,6 +125,7 @@ class HiveParser(parser.Parser):
         "NAMED_STRUCT": _build_named_struct,
         "REGEXP_EXTRACT": build_regexp_extract(exp.RegexpExtract),
         "REGEXP_EXTRACT_ALL": build_regexp_extract(exp.RegexpExtractAll),
+        "REGEXP_REPLACE": _build_regexp_replace,
         "SEQUENCE": exp.GenerateSeries.from_arg_list,
         "SIZE": exp.ArraySize.from_arg_list,
         "SPLIT": exp.RegexpSplit.from_arg_list,
